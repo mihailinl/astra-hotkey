@@ -95,6 +95,9 @@ const READY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Safety bound on a single `BindShortcuts` await so an abandoned compositor
 /// dialog cannot park the actor forever.
 const BIND_TIMEOUT: Duration = Duration::from_secs(180);
+/// The same bound for the former name. Its compositor binds without a dialog, so there
+/// is nobody to wait for, and the actor hears no key while it waits.
+const FORMER_BIND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long a refused registration is asked again. The portal takes an id only once
 /// it has SEEN the id's `.desktop` entry, and the host may have written that entry a
@@ -577,9 +580,19 @@ async fn next_opt<T>(s: &mut Option<Signal<T>>) -> Option<T> {
     }
 }
 
-/// Bind the set under the former name. Nothing is reported from the answer: what is
-/// bound is the own link's to say.
+/// Bind the set under the former name, within [`FORMER_BIND_TIMEOUT`]. Nothing is
+/// reported from the answer: what is bound is the own link's to say.
 async fn bind_former(link: &mut Link, first: bool, desired: &[ShortcutSpec]) -> Result<(), String> {
+    tokio::time::timeout(FORMER_BIND_TIMEOUT, bind_former_now(link, first, desired))
+        .await
+        .unwrap_or_else(|_| Err("no answer from the portal".to_string()))
+}
+
+async fn bind_former_now(
+    link: &mut Link,
+    first: bool,
+    desired: &[ShortcutSpec],
+) -> Result<(), String> {
     if !first {
         link.renew_session().await.map_err(|e| e.to_string())?;
     }
