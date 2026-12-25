@@ -9,6 +9,7 @@
 //! - Source code is public for audit
 
 mod backend;
+mod identity;
 mod registry;
 
 #[cfg(windows)]
@@ -288,6 +289,44 @@ pub extern "C" fn hotkey_compositor_info() -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn hotkey_set_log_callback(cb: extern "C" fn(u8, *const c_char)) {
     backend::set_log_callback(cb);
+}
+
+/// Name the application this library acts for: the id its shortcuts are filed
+/// under in the desktop (the portal's app id; a `<app_id>.desktop` entry must be
+/// installed for the portal to take it). Call it before `hotkey_init2`.
+///
+/// `former_app_id` (may be null) is an id the application was known by before. It
+/// is used only where people bind the key in their OWN config, on Hyprland: the
+/// shortcuts are registered under it as well, so a line a person wrote with the old
+/// name goes on working. Elsewhere the desktop keeps the keys, and moving them is
+/// the host's work.
+///
+/// A host that never calls this is `tech.knicetech.astra-daemon`, as every host was
+/// before the function existed.
+///
+/// # Returns
+/// `true` if the name was taken; `false` if an id is malformed or the id-based
+/// backend is already running (nothing changes then).
+#[no_mangle]
+pub extern "C" fn hotkey_set_app_id(
+    app_id: *const c_char,
+    former_app_id: *const c_char,
+) -> bool {
+    if app_id.is_null() || backend::id_mode_active() {
+        return false;
+    }
+    let Ok(app_id) = unsafe { CStr::from_ptr(app_id) }.to_str() else {
+        return false;
+    };
+    let former = if former_app_id.is_null() {
+        None
+    } else {
+        match unsafe { CStr::from_ptr(former_app_id) }.to_str() {
+            Ok(id) => Some(id),
+            Err(_) => return false,
+        }
+    };
+    identity::set(app_id, former)
 }
 
 /// id-based init. `on_activated(id, pressed)` fires per shortcut activation;

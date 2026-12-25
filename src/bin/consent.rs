@@ -18,7 +18,8 @@
 //!
 //! Args: `--target <file>` (the config file the line is added to), `--line <s>`
 //! (the include line), `--managed <file>` (Astra's generated binds file, shown in
-//! the file manager by the "View" button).
+//! the file manager by the "View" button), `--app-id <id>` (this window's application
+//! id, the host's own with the last word replaced).
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -33,13 +34,16 @@ use gtk4::{
     Orientation, PolicyType, ScrolledWindow, TextBuffer, TextView,
 };
 
-/// The GTK app id — also the Wayland app_id Hyprland matches with `class:`.
-const APP_ID: &str = "tech.knicetech.astra.hotkeyconsent";
+/// The GTK app id when the library does not pass one (`--app-id`) — also the Wayland
+/// app_id Hyprland matches with `class:`.
+const DEFAULT_APP_ID: &str = "tech.knicetech.astra.hotkeyconsent";
 
 struct Args {
     target: PathBuf,
     line: String,
     managed: PathBuf,
+    /// This window's application id (`identity::consent_dialog_id`).
+    app_id: String,
     /// Explicit UI locale from the daemon (matches the app); overrides system LANG.
     lang: Option<String>,
 }
@@ -48,6 +52,7 @@ fn parse_args() -> Args {
     let mut target = PathBuf::new();
     let mut line = String::new();
     let mut managed = PathBuf::new();
+    let mut app_id = DEFAULT_APP_ID.to_string();
     let mut lang = None;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -55,11 +60,16 @@ fn parse_args() -> Args {
             "--target" => target = PathBuf::from(it.next().unwrap_or_default()),
             "--line" => line = it.next().unwrap_or_default(),
             "--managed" => managed = PathBuf::from(it.next().unwrap_or_default()),
+            "--app-id" => {
+                if let Some(id) = it.next().filter(|id| gtk4::gio::Application::id_is_valid(id)) {
+                    app_id = id;
+                }
+            }
             "--lang" => lang = it.next().filter(|s| !s.is_empty()),
             _ => {}
         }
     }
-    Args { target, line, managed, lang }
+    Args { target, line, managed, app_id, lang }
 }
 
 /// Localized strings. Self-contained (the helper is a standalone binary) — mirror
@@ -144,7 +154,7 @@ fn strings(lang: &str) -> Strings {
 
 fn main() {
     let args = Rc::new(parse_args());
-    let app = Application::new(Some(APP_ID), ApplicationFlags::NON_UNIQUE);
+    let app = Application::new(Some(args.app_id.as_str()), ApplicationFlags::NON_UNIQUE);
     let confirmed = Rc::new(Cell::new(false));
     {
         let args = args.clone();

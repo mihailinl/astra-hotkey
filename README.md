@@ -53,6 +53,16 @@ uint32_t hotkey_count();
 void hotkey_shutdown();
 ```
 
+On Linux the host uses the id-based functions (`hotkey_init2`, `hotkey_set_shortcuts`, …; their contract is beside each in
+`src/lib.rs`). A host names itself there first:
+
+```c
+// The application id the desktop files the shortcuts under (its `<app_id>.desktop` must be installed), before hotkey_init2.
+// former_app_id (may be NULL) is an id it had before: on Hyprland, where people write the id into their own config, the
+// shortcuts answer to that name as well. Without this call the id is "tech.knicetech.astra-daemon".
+bool hotkey_set_app_id(const char* app_id, const char* former_app_id);
+```
+
 ## Hotkey Format
 
 Modifiers: `Ctrl`, `Alt`, `Shift`, `Win` (or `Meta`, `Super`, `Cmd`)

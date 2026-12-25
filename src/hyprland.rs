@@ -27,17 +27,12 @@ use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
 use crate::backend::{self, BindingStatus, ShortcutBinding, ShortcutSpec};
+use crate::identity;
 
 /// The last desired set applied on the manual path, so the consent flow can
 /// re-apply (recompute status + reload) once the include line is added without
 /// the portal actor having to round-trip a fresh `BindShortcuts`.
 static LAST_DESIRED: Lazy<Mutex<Vec<ShortcutSpec>>> = Lazy::new(|| Mutex::new(Vec::new()));
-
-/// Stable application id we register with the portal (see `hook_wayland::APP_ID`).
-/// Hyprland files our shortcuts under `<APP_ID>:<shortcut id>`; the `global` bind
-/// target must use exactly this prefix. MUST stay in lockstep with
-/// `hook_wayland::APP_ID`.
-const APP_ID: &str = "tech.knicetech.astra-daemon";
 
 /// Which config dialect the user's Hyprland loads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,7 +224,7 @@ fn hypr_keysym(key: &str) -> String {
 /// The exact config line that binds `combo` to shortcut `id` in the user's
 /// dialect — what the UI shows for copy/paste and what the managed file holds.
 /// `None` if the combo lacks a real key.
-pub fn bind_line(parser: Parser, b: &Bind) -> Option<String> {
+pub fn bind_line(app_id: &str, parser: Parser, b: &Bind) -> Option<String> {
     let (mods, key) = combo_to_hypr(b.combo)?;
     // SECURITY: the id and key are interpolated into the generated config with NO
     // escape mechanism in the legacy dialect, and an id can originate from
@@ -245,7 +240,9 @@ pub fn bind_line(parser: Parser, b: &Bind) -> Option<String> {
         ));
         return None;
     }
-    let target = format!("{APP_ID}:{}", b.id);
+    // Hyprland files a shortcut under `<app id>:<shortcut id>`, the id the portal
+    // session was registered under.
+    let target = format!("{app_id}:{}", b.id);
     Some(match parser {
         Parser::Lua => {
             let mut chord: Vec<String> = mods.iter().map(|m| m.to_string()).collect();
@@ -293,7 +290,7 @@ fn lua_escape(s: &str) -> String {
 }
 
 /// Render the full Astra-owned config file from the desired binds.
-pub fn render_managed(parser: Parser, binds: &[Bind]) -> String {
+pub fn render_managed(app_id: &str, parser: Parser, binds: &[Bind]) -> String {
     let mut out = String::new();
     match parser {
         Parser::Lua => {
@@ -308,7 +305,7 @@ pub fn render_managed(parser: Parser, binds: &[Bind]) -> String {
         }
     }
     for b in binds {
-        match bind_line(parser, b) {
+        match bind_line(app_id, parser, b) {
             Some(line) => {
                 out.push_str(&line);
                 out.push('\n');
@@ -339,7 +336,7 @@ pub fn include_present(cfg: &HyprConfig) -> bool {
 /// don't churn the file or trigger needless reloads). Returns whether a write
 /// happened. Creates parent dirs as needed.
 pub fn write_managed(cfg: &HyprConfig, binds: &[Bind]) -> std::io::Result<bool> {
-    let content = render_managed(cfg.parser, binds);
+    let content = render_managed(&identity::app_id(), cfg.parser, binds);
     if let Ok(existing) = std::fs::read_to_string(&cfg.managed_file) {
         if existing == content {
             return Ok(false);
@@ -421,12 +418,14 @@ fn sync_manual_inner(desired: &[ShortcutSpec], force_reload: bool) {
     }
 
     let parser = cfg.as_ref().map(|c| c.parser);
+    let app_id = identity::app_id();
     let bindings: Vec<ShortcutBinding> = desired
         .iter()
         .map(|s| {
             let combo = s.preferred.as_deref().map(str::trim).filter(|c| !c.is_empty());
             let hint = match (parser, combo) {
                 (Some(parser), Some(combo)) => bind_line(
+                    &app_id,
                     parser,
                     &Bind { id: &s.id, description: &s.description, combo },
                 ),
@@ -527,6 +526,7 @@ pub fn run_consent(cfg: &HyprConfig) -> bool {
     // The daemon stashes the UI's chosen language here so the dialog matches the
     // app (the system LANG may differ from the user's Astra locale).
     let ui_locale = std::env::var("ASTRA_UI_LOCALE").ok().filter(|s| !s.is_empty());
+    let window_id = identity::consent_dialog_id(&identity::app_id());
     std::thread::spawn(move || {
         let mut cmd = std::process::Command::new(&helper);
         cmd.arg("--target")
@@ -538,6 +538,7 @@ pub fn run_consent(cfg: &HyprConfig) -> bool {
         if let Some(loc) = &ui_locale {
             cmd.arg("--lang").arg(loc);
         }
+        cmd.arg("--app-id").arg(&window_id);
         let status = cmd.status();
         match status {
             Ok(s) if s.success() => match append_include(&target, &line) {
@@ -663,16 +664,17 @@ pub fn append_include(target: &Path, line: &str) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::DEFAULT_APP_ID as NAME;
 
     #[test]
     fn combo_converts_to_hypr_lua_and_legacy() {
         let b = Bind { id: "astra.overlay", description: "Astra: Overlay", combo: "Ctrl+Alt+P" };
         assert_eq!(
-            bind_line(Parser::Lua, &b).unwrap(),
+            bind_line(NAME, Parser::Lua, &b).unwrap(),
             "hl.bind(\"CTRL+ALT+P\", hl.dsp.global(\"tech.knicetech.astra-daemon:astra.overlay\"), {description = \"Astra: Overlay\"})"
         );
         assert_eq!(
-            bind_line(Parser::Legacy, &b).unwrap(),
+            bind_line(NAME, Parser::Legacy, &b).unwrap(),
             "bind = CTRL ALT, P, global, tech.knicetech.astra-daemon:astra.overlay"
         );
     }
@@ -681,20 +683,32 @@ mod tests {
     fn space_and_symbol_keys_map_to_keysyms() {
         let ptt = Bind { id: "astra.ptt", description: "Astra: PTT", combo: "Ctrl+Space" };
         assert_eq!(
-            bind_line(Parser::Legacy, &ptt).unwrap(),
+            bind_line(NAME, Parser::Legacy, &ptt).unwrap(),
             "bind = CTRL, space, global, tech.knicetech.astra-daemon:astra.ptt"
         );
         let slash = Bind { id: "x", description: "d", combo: "Super+/" };
         assert_eq!(
-            bind_line(Parser::Lua, &slash).unwrap(),
+            bind_line(NAME, Parser::Lua, &slash).unwrap(),
             "hl.bind(\"SUPER+slash\", hl.dsp.global(\"tech.knicetech.astra-daemon:x\"), {description = \"d\"})"
         );
+    }
+
+    /// The generated file binds the name the HOST gave, in both dialects: the id the
+    /// portal session is registered under is the only one Hyprland will call.
+    #[test]
+    fn the_generated_file_binds_the_hosts_own_name() {
+        let binds = [Bind { id: "astra.overlay", description: "Astra: Overlay", combo: "Ctrl+Alt+P" }];
+        for parser in [Parser::Lua, Parser::Legacy] {
+            let file = render_managed("ai.minice.astra-daemon", parser, &binds);
+            assert!(file.contains("ai.minice.astra-daemon:astra.overlay"), "{file}");
+            assert!(!file.contains(NAME), "{file}");
+        }
     }
 
     #[test]
     fn no_key_combo_yields_none() {
         let b = Bind { id: "x", description: "d", combo: "Ctrl+Alt" };
-        assert!(bind_line(Parser::Lua, &b).is_none());
+        assert!(bind_line(NAME, Parser::Lua, &b).is_none());
     }
 
     #[test]
@@ -703,11 +717,11 @@ mod tests {
             Bind { id: "astra.overlay", description: "Astra: Overlay", combo: "Ctrl+Alt+P" },
             Bind { id: "astra.ptt", description: "Astra: PTT", combo: "Alt+Space" },
         ];
-        let lua = render_managed(Parser::Lua, &binds);
+        let lua = render_managed(NAME, Parser::Lua, &binds);
         assert!(lua.contains("require(\"custom.astra\")"));
         assert!(lua.contains("astra.overlay"));
         assert!(lua.contains("astra.ptt"));
-        let legacy = render_managed(Parser::Legacy, &binds);
+        let legacy = render_managed(NAME, Parser::Legacy, &binds);
         assert!(legacy.starts_with("# Astra-managed"));
         assert!(legacy.contains("bind = CTRL ALT, P, global, tech.knicetech.astra-daemon:astra.overlay"));
     }
@@ -721,14 +735,14 @@ mod tests {
             description: "d",
             combo: "Ctrl+P",
         };
-        assert!(bind_line(Parser::Lua, &evil_id).is_none());
-        assert!(bind_line(Parser::Legacy, &evil_id).is_none());
+        assert!(bind_line(NAME, Parser::Lua, &evil_id).is_none());
+        assert!(bind_line(NAME, Parser::Legacy, &evil_id).is_none());
         // A crafted key token (smuggled through the keysym pass-through) too.
         let evil_key = Bind { id: "astra.overlay", description: "d", combo: "Ctrl+a\");x(" };
-        assert!(bind_line(Parser::Lua, &evil_key).is_none());
+        assert!(bind_line(NAME, Parser::Lua, &evil_key).is_none());
         // Honest ids/keys still pass.
         let ok = Bind { id: "astra.command.V1StGXR8_Z5jdHi6B-myT", description: "d", combo: "Ctrl+P" };
-        assert!(bind_line(Parser::Lua, &ok).is_some());
+        assert!(bind_line(NAME, Parser::Lua, &ok).is_some());
     }
 
     #[test]
