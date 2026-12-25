@@ -183,14 +183,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Cargo.lock is in this repo's .gitignore and is NOT tracked, so CI re-resolves ashpd, zbus,
-      # global-hotkey, gtk4 and tokio from scratch on every run. That means two builds of the same
-      # commit are not the same binary, and a patch release upstream can turn a green pipeline red
-      # — or, worse, silently change portal behaviour inside a shipped .so — with no change in this
-      # repo. We cannot fix that from a workflow, so we do the two things a workflow can: build
-      # `--locked` the moment the lockfile IS tracked (so the fix takes effect without touching
-      # this file again), and publish the resolved lockfile as a release asset so the resolution
-      # behind any given artifact is at least recoverable after the fact.
+      # Cargo.lock is tracked (since 0.2.0), so two builds of one commit resolve the same ashpd, zbus,
+      # global-hotkey, gtk4 and tokio, and a patch release upstream cannot silently change portal
+      # behaviour inside a shipped .so. Should the file ever leave the repository, the build still
+      # runs, says so, and publishes the resolution it used as a release asset.
       - name: Decide whether the build can be locked
         id: lock
         run: |
