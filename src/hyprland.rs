@@ -171,53 +171,13 @@ fn push_unique(v: &mut Vec<&'static str>, m: &'static str) {
     }
 }
 
-/// Map an Astra key token to an XKB keysym name Hyprland accepts. Letters stay
-/// upper-case (Hyprland is case-insensitive for letter keys); symbols/named keys
-/// map to their keysym. Best-effort — an unmapped token passes through and the
-/// user can adjust the shown line.
+/// The keysym as Hyprland's config has it: letters upper-case, as we've always written them.
 fn hypr_keysym(key: &str) -> String {
-    if key.len() == 1 {
-        let c = key.chars().next().unwrap();
-        if c.is_ascii_alphabetic() {
-            return c.to_ascii_uppercase().to_string();
-        }
-        if c.is_ascii_digit() {
-            return c.to_string();
-        }
-    }
-    // Function keys keep F1..F24.
-    if (key.starts_with('F') || key.starts_with('f')) && key.len() <= 3 && key[1..].parse::<u8>().is_ok()
-    {
-        return key.to_ascii_uppercase();
-    }
-    match key.to_ascii_lowercase().as_str() {
-        "space" => "space".to_string(),
-        "enter" | "return" => "Return".to_string(),
-        "tab" => "Tab".to_string(),
-        "escape" | "esc" => "Escape".to_string(),
-        "backspace" => "BackSpace".to_string(),
-        "delete" | "del" => "Delete".to_string(),
-        "insert" | "ins" => "Insert".to_string(),
-        "home" => "Home".to_string(),
-        "end" => "End".to_string(),
-        "pageup" | "pgup" => "Prior".to_string(),
-        "pagedown" | "pgdn" => "Next".to_string(),
-        "up" => "Up".to_string(),
-        "down" => "Down".to_string(),
-        "left" => "Left".to_string(),
-        "right" => "Right".to_string(),
-        "-" => "minus".to_string(),
-        "=" => "equal".to_string(),
-        "[" => "bracketleft".to_string(),
-        "]" => "bracketright".to_string(),
-        "\\" => "backslash".to_string(),
-        ";" => "semicolon".to_string(),
-        "'" => "apostrophe".to_string(),
-        "," => "comma".to_string(),
-        "." => "period".to_string(),
-        "/" => "slash".to_string(),
-        "`" => "grave".to_string(),
-        other => other.to_string(),
+    let name = crate::keysym::keysym_name(key);
+    if name.len() == 1 {
+        name.to_ascii_uppercase()
+    } else {
+        name
     }
 }
 

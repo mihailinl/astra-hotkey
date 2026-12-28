@@ -725,54 +725,31 @@ fn astra_to_xdg_trigger(combo: &str) -> String {
             "alt" => "ALT".to_string(),
             "shift" => "SHIFT".to_string(),
             "win" | "super" | "meta" | "cmd" | "command" | "logo" => "LOGO".to_string(),
-            other => keysym_name(other),
+            other => crate::keysym::keysym_name(other),
         })
         .collect::<Vec<_>>()
         .join("+")
 }
 
-/// Map an Astra key token to a plausible XKB keysym name.
-fn keysym_name(key: &str) -> String {
-    // Single ASCII letter → lower-case keysym ("a").
-    if key.len() == 1 {
-        let c = key.chars().next().unwrap();
-        if c.is_ascii_alphabetic() {
-            return c.to_ascii_lowercase().to_string();
-        }
-        if c.is_ascii_digit() {
-            return c.to_string();
-        }
-    }
-    // Function keys keep their upper-case keysym form ("F1").
-    if (key.starts_with('f') || key.starts_with('F')) && key.len() <= 3 {
-        if key[1..].parse::<u8>().is_ok() {
-            return key.to_ascii_uppercase();
-        }
-    }
-    match key {
-        "space" => "space".to_string(),
-        "enter" | "return" => "Return".to_string(),
-        "tab" => "Tab".to_string(),
-        "escape" | "esc" => "Escape".to_string(),
-        "backspace" => "BackSpace".to_string(),
-        "delete" | "del" => "Delete".to_string(),
-        "insert" | "ins" => "Insert".to_string(),
-        "home" => "Home".to_string(),
-        "end" => "End".to_string(),
-        "pageup" | "pgup" => "Prior".to_string(),
-        "pagedown" | "pgdn" => "Next".to_string(),
-        "up" => "Up".to_string(),
-        "down" => "Down".to_string(),
-        "left" => "Left".to_string(),
-        "right" => "Right".to_string(),
-        // Unknown: pass through lower-cased (best effort).
-        other => other.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the portal is asked for, Astra's three default keys first. KDE answers "None" to a
+    /// name it doesn't know, and the person presses a key that does nothing.
+    #[test]
+    fn a_combo_is_asked_for_by_the_names_the_portal_knows() {
+        for (combo, trigger) in [
+            ("Shift+`", "SHIFT+grave"),
+            ("Ctrl+`", "CTRL+grave"),
+            ("Alt+`", "ALT+grave"),
+            ("Ctrl+Win+A", "CTRL+LOGO+a"),
+            ("Ctrl+Shift+/", "CTRL+SHIFT+slash"),
+            ("Alt+F4", "ALT+F4"),
+        ] {
+            assert_eq!(astra_to_xdg_trigger(combo), trigger, "{combo}");
+        }
+    }
 
     /// One key bound to both names (and twice to the old one): the overlay opens, it
     /// does not open and close, whichever name comes first in either direction.
