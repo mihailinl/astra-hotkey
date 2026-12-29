@@ -12,6 +12,10 @@ pub(crate) fn keysym_name(key: &str) -> String {
     if key.strip_prefix('f').is_some_and(|n| n.len() <= 2 && n.parse::<u8>().is_ok()) {
         return key.to_ascii_uppercase();
     }
+    // The number pad: "num7" is another key than "7".
+    if let Some(digit) = key.strip_prefix("num").filter(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit()) {
+        return format!("KP_{digit}");
+    }
     let name = match key.as_str() {
         "enter" | "return" => "Return",
         "tab" => "Tab",
@@ -27,6 +31,17 @@ pub(crate) fn keysym_name(key: &str) -> String {
         "down" => "Down",
         "left" => "Left",
         "right" => "Right",
+        "capslock" => "Caps_Lock",
+        "numlock" => "Num_Lock",
+        "scrolllock" => "Scroll_Lock",
+        "printscreen" => "Print",
+        "pause" => "Pause",
+        "menu" => "Menu",
+        "nummul" => "KP_Multiply",
+        "numadd" => "KP_Add",
+        "numsub" => "KP_Subtract",
+        "numdec" => "KP_Decimal",
+        "numdiv" => "KP_Divide",
         "`" => "grave",
         "-" => "minus",
         "=" => "equal",
@@ -70,6 +85,10 @@ mod tests {
             ("f", "f"),
             ("Space", "space"),
             ("PageUp", "Prior"),
+            ("PrintScreen", "Print"),
+            ("CapsLock", "Caps_Lock"),
+            ("num7", "KP_7"),
+            ("numadd", "KP_Add"),
         ] {
             assert_eq!(keysym_name(key), name, "{key}");
         }

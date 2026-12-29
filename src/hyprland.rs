@@ -231,11 +231,11 @@ fn is_safe_shortcut_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// A Hyprland key token is safe iff alphanumeric (all our keysyms are: letters,
-/// digits, `F1`, `slash`, `space`, …). Rejects anything a crafted combo could
+/// A Hyprland key token is safe iff alphanumeric or `_` (all our keysyms are: letters,
+/// digits, `F1`, `slash`, `KP_Add`, …). Rejects anything a crafted combo could
 /// smuggle through the `hypr_keysym` pass-through fallback.
 fn is_safe_hypr_key(key: &str) -> bool {
-    !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric())
+    !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Escape a free-form string for a Lua double-quoted literal, including control

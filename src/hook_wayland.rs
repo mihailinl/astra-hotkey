@@ -667,21 +667,15 @@ fn apply_shortcuts(desired: &[ShortcutSpec], bound: &[Shortcut]) {
 
     let bindings: Vec<ShortcutBinding> = desired
         .iter()
-        .map(|spec| match bound.iter().find(|b| b.id() == spec.id) {
-            Some(b) => ShortcutBinding {
+        .map(|spec| {
+            let key = bound.iter().find(|b| b.id() == spec.id).and_then(|b| key_of(b.trigger_description()));
+            ShortcutBinding {
                 id: spec.id.clone(),
-                combo: Some(b.trigger_description().to_string()),
-                status: BindingStatus::Bound,
+                status: if key.is_some() { BindingStatus::Bound } else { BindingStatus::NeedsBinding },
+                combo: key,
                 description: spec.description.clone(),
                 bind_hint: None,
-            },
-            None => ShortcutBinding {
-                id: spec.id.clone(),
-                combo: None,
-                status: BindingStatus::NeedsBinding,
-                description: spec.description.clone(),
-                bind_hint: None,
-            },
+            }
         })
         .collect();
 
@@ -707,6 +701,13 @@ fn apply_shortcuts(desired: &[ShortcutSpec], bound: &[Shortcut]) {
 
     backend::set_bindings(bindings);
     backend::invoke_bindings_changed();
+}
+
+/// The key a desktop says a shortcut has. It lists one without a key too, with no description:
+/// that shortcut does nothing, so it isn't bound.
+fn key_of(trigger_description: &str) -> Option<String> {
+    let key = trigger_description.trim();
+    (!key.is_empty()).then(|| key.to_string())
 }
 
 /// Convert an Astra combo (`"Ctrl+Alt+A"`, `"Win+E"`) to the XDG "shortcuts"
@@ -749,6 +750,13 @@ mod tests {
         ] {
             assert_eq!(astra_to_xdg_trigger(combo), trigger, "{combo}");
         }
+    }
+
+    #[test]
+    fn a_shortcut_without_a_key_is_not_bound() {
+        assert_eq!(key_of(""), None);
+        assert_eq!(key_of(" "), None);
+        assert_eq!(key_of("Ctrl+Alt+Space").as_deref(), Some("Ctrl+Alt+Space"));
     }
 
     /// One key bound to both names (and twice to the old one): the overlay opens, it
