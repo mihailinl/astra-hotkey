@@ -703,11 +703,27 @@ fn apply_shortcuts(desired: &[ShortcutSpec], bound: &[Shortcut]) {
     backend::invoke_bindings_changed();
 }
 
-/// The key a desktop says a shortcut has. It lists one without a key too, with no description:
-/// that shortcut does nothing, so it isn't bound.
+/// The key a desktop says a shortcut has. KDE lists one without a key too, with no description
+/// (GNOME leaves it out): that shortcut does nothing, so it isn't bound. GNOME describes a key as a
+/// sentence in its own language around GTK's spelling, "Press <Control><Alt>space": that is
+/// written as everybody else writes it.
 fn key_of(trigger_description: &str) -> Option<String> {
-    let key = trigger_description.trim();
-    (!key.is_empty()).then(|| key.to_string())
+    let said = trigger_description.trim();
+    let Some(gtk) = said.split_whitespace().find(|word| word.starts_with('<')) else {
+        return (!said.is_empty()).then(|| said.to_string());
+    };
+    let parts: Vec<String> = gtk
+        .split(['<', '>'])
+        .filter(|part| !part.is_empty())
+        .map(|part| match part {
+            "Control" | "Primary" => "Ctrl".to_string(),
+            _ => {
+                let mut chars = part.chars();
+                chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() + chars.as_str()
+            }
+        })
+        .collect();
+    Some(parts.join("+"))
 }
 
 /// Convert an Astra combo (`"Ctrl+Alt+A"`, `"Win+E"`) to the XDG "shortcuts"
@@ -753,10 +769,18 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_without_a_key_is_not_bound() {
+    fn a_shortcut_has_the_key_the_desktop_names() {
         assert_eq!(key_of(""), None);
         assert_eq!(key_of(" "), None);
-        assert_eq!(key_of("Ctrl+Alt+Space").as_deref(), Some("Ctrl+Alt+Space"));
+        for (said, key) in [
+            ("Ctrl+Alt+Space", "Ctrl+Alt+Space"),
+            ("Press <Control><Alt>space", "Ctrl+Alt+Space"),
+            ("<Super><Shift>a drücken", "Super+Shift+A"),
+            ("Press F9", "Press F9"),
+            ("<Control>ё", "Ctrl+Ё"),
+        ] {
+            assert_eq!(key_of(said).as_deref(), Some(key));
+        }
     }
 
     /// One key bound to both names (and twice to the old one): the overlay opens, it
