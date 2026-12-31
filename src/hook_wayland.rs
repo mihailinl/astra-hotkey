@@ -706,12 +706,10 @@ fn apply_shortcuts(desired: &[ShortcutSpec], bound: &[Shortcut]) {
 /// The key a desktop says a shortcut has. KDE lists one without a key too, with no description
 /// (GNOME leaves it out): that shortcut does nothing, so it isn't bound. GNOME describes a key as a
 /// sentence in its own language around GTK's spelling, "Press <Control><Alt>space": that is
-/// written as everybody else writes it.
+/// written as everybody else writes it. KDE names a bare `<` just so, and that isn't GTK's spelling.
 fn key_of(trigger_description: &str) -> Option<String> {
     let said = trigger_description.trim();
-    let Some(gtk) = said.split_whitespace().find(|word| word.starts_with('<')) else {
-        return (!said.is_empty()).then(|| said.to_string());
-    };
+    let gtk = said.split_whitespace().find(|word| word.starts_with('<')).unwrap_or_default();
     let parts: Vec<String> = gtk
         .split(['<', '>'])
         .filter(|part| !part.is_empty())
@@ -723,6 +721,9 @@ fn key_of(trigger_description: &str) -> Option<String> {
             }
         })
         .collect();
+    if parts.is_empty() {
+        return (!said.is_empty()).then(|| said.to_string());
+    }
     Some(parts.join("+"))
 }
 
@@ -752,11 +753,14 @@ fn astra_to_xdg_trigger(combo: &str) -> String {
 mod tests {
     use super::*;
 
-    /// What the portal is asked for, Astra's three default keys first. KDE answers "None" to a
-    /// name it doesn't know, and the person presses a key that does nothing.
+    /// What the portal is asked for: Astra's default keys, then the three they were until 0.2.10,
+    /// which many still have. KDE answers "None" to a name it doesn't know, and the person presses
+    /// a key that does nothing.
     #[test]
     fn a_combo_is_asked_for_by_the_names_the_portal_knows() {
         for (combo, trigger) in [
+            ("Ctrl+Alt+Space", "CTRL+ALT+space"),
+            ("Ctrl+Alt+A", "CTRL+ALT+a"),
             ("Shift+`", "SHIFT+grave"),
             ("Ctrl+`", "CTRL+grave"),
             ("Alt+`", "ALT+grave"),
@@ -778,6 +782,8 @@ mod tests {
             ("<Super><Shift>a drücken", "Super+Shift+A"),
             ("Press F9", "Press F9"),
             ("<Control>ё", "Ctrl+Ё"),
+            ("<", "<"),
+            ("Press <", "Press <"),
         ] {
             assert_eq!(key_of(said).as_deref(), Some(key));
         }
