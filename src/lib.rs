@@ -25,6 +25,8 @@ mod hook_wayland;
 #[cfg(target_os = "linux")]
 mod hyprland;
 #[cfg(target_os = "linux")]
+mod keysym;
+#[cfg(target_os = "linux")]
 mod linux;
 
 use std::ffi::{c_char, CStr, CString};
